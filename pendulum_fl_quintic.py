@@ -13,6 +13,7 @@ except ImportError:
 
 @dataclass
 class Params:
+    # Основные параметры маятника и задачи
     dt: float = 1 / 240
     g: float = 10.0
     L: float = 0.8
@@ -26,6 +27,7 @@ class Params:
 
 
 def quintic_trajectory(t: float, q0: float, qf: float, tf: float):
+    # До начала и после конца перехода маятник стоит в нужной точке
     if t <= 0:
         return q0, 0.0, 0.0
     if t >= tf:
@@ -34,6 +36,7 @@ def quintic_trajectory(t: float, q0: float, qf: float, tf: float):
     s = t / tf
     delta = qf - q0
 
+    # Полином 5-й степени дает нулевые скорость и ускорение на концах
     h = 10 * s**3 - 15 * s**4 + 6 * s**5
     dh = 30 * s**2 - 60 * s**3 + 30 * s**4
     ddh = 60 * s - 180 * s**2 + 120 * s**3
@@ -45,9 +48,14 @@ def quintic_trajectory(t: float, q0: float, qf: float, tf: float):
 
 
 def control_law(q, dq, qd, dqd, ddqd, params: Params):
+    # Ошибка по углу и скорости относительно заданной траектории
     e = q - qd
     de = dq - dqd
+
+    # Виртуальное управление как для линейной системы второго порядка
     v = ddqd - params.kd * de - params.kp * e
+
+    # Здесь компенсируется нелинейная часть маятника с sin(q)
     tau = params.m * params.L**2 * (v + params.g / params.L * np.sin(q))
     return float(tau), float(e)
 
@@ -63,14 +71,29 @@ def run_simulation(gui: bool, params: Params):
 
     mode = p.GUI if gui else p.DIRECT
     client = p.connect(mode)
+
+    if gui:
+        p.configureDebugVisualizer(p.COV_ENABLE_GUI, 0)
+        p.configureDebugVisualizer(p.COV_ENABLE_RGB_BUFFER_PREVIEW, 0)
+        p.configureDebugVisualizer(p.COV_ENABLE_DEPTH_BUFFER_PREVIEW, 0)
+        p.configureDebugVisualizer(p.COV_ENABLE_SEGMENTATION_MARK_PREVIEW, 0)
+        p.resetDebugVisualizerCamera(
+            cameraDistance=2.0,
+            cameraYaw=45,
+            cameraPitch=-25,
+            cameraTargetPosition=[0, 0, 1.2],
+        )
+
     p.setGravity(0, 0, -params.g)
     p.setTimeStep(params.dt)
 
     body = p.loadURDF("./simple.urdf.xml", useFixedBase=True)
-    joint_index = 0
+    joint_index = 1
 
-    p.changeDynamics(body, joint_index, linearDamping=0, angularDamping=0, jointDamping=0)
+    for i in range(p.getNumJoints(body)):
+        p.changeDynamics(body, i, linearDamping=0, angularDamping=0, jointDamping=0)
 
+    # Ставим начальное положение и отключаем стандартный мотор PyBullet
     p.resetJointState(body, joint_index, targetValue=params.q0, targetVelocity=0.0)
     p.setJointMotorControl2(
         bodyIndex=body,
@@ -85,6 +108,8 @@ def run_simulation(gui: bool, params: Params):
     t = 0.0
     while t <= params.total_time:
         q, dq, *_ = p.getJointState(body, joint_index)
+
+        # На каждом шаге считаем желаемое движение и нужный момент
         qd, dqd, ddqd = quintic_trajectory(t, params.q0, params.qf, params.tf)
         tau, err = control_law(q, dq, qd, dqd, ddqd, params)
 
@@ -120,6 +145,8 @@ def run_numeric_simulation(params: Params):
     while t <= params.total_time:
         qd, dqd, ddqd = quintic_trajectory(t, params.q0, params.qf, params.tf)
         tau, err = control_law(q, dq, qd, dqd, ddqd, params)
+
+        # Уравнение маятника, по нему считаем ускорение
         ddq = -(params.g / params.L) * np.sin(q) + tau / (params.m * params.L**2)
 
         log_t.append(t)
@@ -129,6 +156,7 @@ def run_numeric_simulation(params: Params):
         log_tau.append(tau)
         log_err.append(err)
 
+        # Простой численный шаг Эйлера
         dq += ddq * params.dt
         q += dq * params.dt
         t += params.dt
@@ -139,6 +167,7 @@ def run_numeric_simulation(params: Params):
 def plot_results(t, q, qd, dq, tau, err, output="result.png"):
     plt.figure(figsize=(10, 8))
 
+    # Сравнение реального и заданного угла
     plt.subplot(3, 1, 1)
     plt.plot(t, q, label="q факт")
     plt.plot(t, qd, "--", label="q заданное")
