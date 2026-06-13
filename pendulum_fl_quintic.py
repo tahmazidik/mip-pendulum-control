@@ -103,7 +103,10 @@ def run_simulation(gui: bool, params: Params):
         force=0,
     )
 
-    log_t, log_q, log_qd, log_dq, log_tau, log_err = [], [], [], [], [], []
+    log_t, log_q, log_qd = [], [], []
+    log_dq, log_dqd = [], []
+    log_ddq, log_ddqd = [], []
+    log_tau, log_err = [], []
 
     t = 0.0
     while t <= params.total_time:
@@ -112,6 +115,7 @@ def run_simulation(gui: bool, params: Params):
         # На каждом шаге считаем желаемое движение и нужный момент
         qd, dqd, ddqd = quintic_trajectory(t, params.q0, params.qf, params.tf)
         tau, err = control_law(q, dq, qd, dqd, ddqd, params)
+        ddq = -(params.g / params.L) * np.sin(q) + tau / (params.m * params.L**2)
 
         p.setJointMotorControl2(
             bodyIndex=body,
@@ -125,6 +129,9 @@ def run_simulation(gui: bool, params: Params):
         log_q.append(q)
         log_qd.append(qd)
         log_dq.append(dq)
+        log_dqd.append(dqd)
+        log_ddq.append(ddq)
+        log_ddqd.append(ddqd)
         log_tau.append(tau)
         log_err.append(err)
 
@@ -133,13 +140,19 @@ def run_simulation(gui: bool, params: Params):
         t += params.dt
 
     p.disconnect(client)
-    return map(np.array, (log_t, log_q, log_qd, log_dq, log_tau, log_err))
+    return map(
+        np.array,
+        (log_t, log_q, log_qd, log_dq, log_dqd, log_ddq, log_ddqd, log_tau, log_err),
+    )
 
 
 def run_numeric_simulation(params: Params):
     q = params.q0
     dq = 0.0
-    log_t, log_q, log_qd, log_dq, log_tau, log_err = [], [], [], [], [], []
+    log_t, log_q, log_qd = [], [], []
+    log_dq, log_dqd = [], []
+    log_ddq, log_ddqd = [], []
+    log_tau, log_err = [], []
 
     t = 0.0
     while t <= params.total_time:
@@ -153,6 +166,9 @@ def run_numeric_simulation(params: Params):
         log_q.append(q)
         log_qd.append(qd)
         log_dq.append(dq)
+        log_dqd.append(dqd)
+        log_ddq.append(ddq)
+        log_ddqd.append(ddqd)
         log_tau.append(tau)
         log_err.append(err)
 
@@ -161,27 +177,44 @@ def run_numeric_simulation(params: Params):
         q += dq * params.dt
         t += params.dt
 
-    return map(np.array, (log_t, log_q, log_qd, log_dq, log_tau, log_err))
+    return map(
+        np.array,
+        (log_t, log_q, log_qd, log_dq, log_dqd, log_ddq, log_ddqd, log_tau, log_err),
+    )
 
 
-def plot_results(t, q, qd, dq, tau, err, output="result.png"):
-    plt.figure(figsize=(10, 8))
+def plot_results(t, q, qd, dq, dqd, ddq, ddqd, tau, err, output="result.png"):
+    plt.figure(figsize=(10, 12))
 
     # Сравнение реального и заданного угла
-    plt.subplot(3, 1, 1)
+    plt.subplot(5, 1, 1)
     plt.plot(t, q, label="q факт")
     plt.plot(t, qd, "--", label="q заданное")
     plt.ylabel("угол, рад")
     plt.grid(True)
     plt.legend()
 
-    plt.subplot(3, 1, 2)
+    plt.subplot(5, 1, 2)
+    plt.plot(t, dq, label="dq факт")
+    plt.plot(t, dqd, "--", label="dq заданное")
+    plt.ylabel("скорость, рад/с")
+    plt.grid(True)
+    plt.legend()
+
+    plt.subplot(5, 1, 3)
+    plt.plot(t, ddq, label="ddq факт")
+    plt.plot(t, ddqd, "--", label="ddq заданное")
+    plt.ylabel("ускорение, рад/с^2")
+    plt.grid(True)
+    plt.legend()
+
+    plt.subplot(5, 1, 4)
     plt.plot(t, err, label="ошибка")
     plt.ylabel("ошибка, рад")
     plt.grid(True)
     plt.legend()
 
-    plt.subplot(3, 1, 3)
+    plt.subplot(5, 1, 5)
     plt.plot(t, tau, label="момент")
     plt.xlabel("время, с")
     plt.ylabel("момент")
@@ -202,12 +235,12 @@ def main():
     args = parser.parse_args()
 
     params = Params(q0=args.q0, qf=args.qf, tf=args.tf)
-    t, q, qd, dq, tau, err = run_simulation(args.gui, params)
+    t, q, qd, dq, dqd, ddq, ddqd, tau, err = run_simulation(args.gui, params)
     print(f"итоговый q        = {q[-1]:.5f} рад")
     print(f"заданный q        = {qd[-1]:.5f} рад")
     print(f"ошибка в конце    = {err[-1]:.5e} рад")
     print(f"макс. |момент|    = {np.max(np.abs(tau)):.5f}")
-    plot_results(t, q, qd, dq, tau, err)
+    plot_results(t, q, qd, dq, dqd, ddq, ddqd, tau, err)
 
 
 if __name__ == "__main__":
